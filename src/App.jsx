@@ -1,27 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-
-const LANGS = [
-  { code: 'en-US', name: 'English', native: 'English' },
-  { code: 'es-ES', name: 'Spanish', native: 'Español' },
-  { code: 'fr-FR', name: 'French', native: 'Français' },
-  { code: 'de-DE', name: 'German', native: 'Deutsch' },
-  { code: 'it-IT', name: 'Italian', native: 'Italiano' },
-  { code: 'pt-BR', name: 'Portuguese', native: 'Português' },
-  { code: 'nl-NL', name: 'Dutch', native: 'Nederlands' },
-  { code: 'sv-SE', name: 'Swedish', native: 'Svenska' },
-  { code: 'pl-PL', name: 'Polish', native: 'Polski' },
-  { code: 'tr-TR', name: 'Turkish', native: 'Türkçe' },
-  { code: 'el-GR', name: 'Greek', native: 'Ελληνικά' },
-  { code: 'ru-RU', name: 'Russian', native: 'Русский' },
-  { code: 'uk-UA', name: 'Ukrainian', native: 'Українська' },
-  { code: 'ar-SA', name: 'Arabic', native: 'العربية' },
-  { code: 'hi-IN', name: 'Hindi', native: 'हिन्दी' },
-  { code: 'id-ID', name: 'Indonesian', native: 'Bahasa Indonesia' },
-  { code: 'vi-VN', name: 'Vietnamese', native: 'Tiếng Việt' },
-  { code: 'ja-JP', name: 'Japanese', native: '日本語' },
-  { code: 'ko-KR', name: 'Korean', native: '한국어' },
-  { code: 'zh-CN', name: 'Chinese (Mandarin)', native: '中文' },
-];
+import LanguageSettings, { getLanguageByCode } from './components/LanguageSettings.jsx';
+import VoiceSettings from './components/VoiceSettings.jsx';
+import { describeApiError, runAI } from './utils/runAI.js';
 
 const EXAMPLES = {
   'es-ES': 'Cuando llegué a la ciudad, llovía a cántaros y no tenía ni idea de dónde estaba mi hotel. Un señor muy amable me ofreció su paraguas y me acompañó hasta la puerta. Me quedé de piedra: nadie me había tratado así en años.',
@@ -32,7 +12,6 @@ const EXAMPLES = {
   'ja-JP': '町に着いたとき、土砂降りの雨で、ホテルがどこにあるのか全くわかりませんでした。とても親切な男性が傘を貸してくれて、入り口まで一緒に歩いてくれました。何年もこんなふうに優しくされたことがなかったので、言葉が出ませんでした。',
 };
 const EXAMPLE_VALUES = Object.values(EXAMPLES);
-const byCode = (code) => LANGS.find((language) => language.code === code) || LANGS[0];
 
 function load(key, fallback) {
   try {
@@ -67,40 +46,6 @@ function splitParagraphs(source, language) {
     }
     return sentences;
   });
-}
-
-function buildPrompt(kind, study, native, phrase, context) {
-  if (kind === 'simplify') {
-    return [
-      `You are a patient ${study} tutor. A learner is reading a text in ${study} and highlighted a phrase they do not understand.`,
-      '',
-      'The paragraph they are reading:',
-      `"""${context}"""`,
-      '',
-      'The highlighted phrase:',
-      `"""${phrase}"""`,
-      '',
-      `Explain what the phrase means in simpler ${study}, using common everyday words (CEFR A2 to B1). Write only in ${study}. Use at most three short sentences. Then add one short example sentence on a new line that starts with "→ ". Plain text only: no markdown, no headings, no translation into any other language.`,
-    ].join('\n');
-  }
-  return [
-    `Translate the highlighted ${study} phrase into ${native}, the way it is used in the paragraph below.`,
-    '',
-    'The paragraph:',
-    `"""${context}"""`,
-    '',
-    'The highlighted phrase:',
-    `"""${phrase}"""`,
-    '',
-    'Reply in plain text with no markdown, in exactly this shape:',
-    `Line 1: the natural ${native} translation of the highlighted phrase only.`,
-    `Line 2 (optional, only when the phrase is an idiom or its literal meaning differs): a short note in ${native}, at most 20 words.`,
-  ].join('\n');
-}
-
-function describeApiError(message) {
-  if (!message) return 'The response was interrupted. Please try again.';
-  return message;
 }
 
 function useSpeechVoices() {
@@ -142,8 +87,8 @@ export default function App() {
   const flatRef = useRef([]);
 
   const voicesAll = useSpeechVoices();
-  const study = byCode(studyLang);
-  const native = byCode(nativeLang);
+  const study = getLanguageByCode(studyLang);
+  const native = getLanguageByCode(nativeLang);
   const voices = useMemo(() => {
     const prefix = studyLang.split('-')[0].toLowerCase();
     const normalize = (voice) => voice.lang.toLowerCase().replace('_', '-');
@@ -305,63 +250,6 @@ export default function App() {
     if (mode !== 'read') setSelection(null);
   }, [mode]);
 
-  const runAI = async (kind) => {
-    if (!selection || apiState !== 'ready') return;
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-    const id = ++noteIdRef.current;
-    const phrase = selection.text;
-    const context = (selection.context || '').slice(0, 1200);
-    setNote({ id, kind, phrase, text: '', status: 'loading', error: '' });
-
-    const prompt = buildPrompt(kind, study.name, native.name, phrase, context);
-    try {
-      const response = await fetch('/api/claude', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt }),
-        signal: controller.signal,
-      });
-
-      if (!response.ok) {
-        const errorBody = await response.json().catch(() => ({}));
-        throw new Error(errorBody.error || `Request failed (HTTP ${response.status}).`);
-      }
-      if (!response.body) throw new Error('Your browser could not read the streaming response.');
-
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const frames = buffer.split(/\r?\n\r?\n/);
-        buffer = frames.pop() || '';
-        for (const frame of frames) {
-          const dataLine = frame.split(/\r?\n/).find((line) => line.startsWith('data:'));
-          if (!dataLine) continue;
-          const raw = dataLine.slice(5).trim();
-          if (!raw || raw === '[DONE]') continue;
-          const event = JSON.parse(raw);
-          if (event.error) throw new Error(event.error);
-          if (typeof event.text === 'string') {
-            setNote((current) => (current?.id === id
-              ? { ...current, text: current.text + event.text, status: 'streaming' }
-              : current));
-          }
-        }
-      }
-      setNote((current) => (current?.id === id ? { ...current, status: 'done' } : current));
-    } catch (error) {
-      if (error?.name === 'AbortError') return;
-      setNote((current) => (current?.id === id
-        ? { ...current, status: 'error', error: describeApiError(error?.message) }
-        : current));
-    }
-  };
-
   const closeNote = () => {
     abortRef.current?.abort();
     noteIdRef.current += 1;
@@ -373,6 +261,17 @@ export default function App() {
     setSelection(null);
     if (isExample && EXAMPLES[code]) setSourceText(EXAMPLES[code]);
   };
+
+  const runAIRequest = (kind) => runAI({
+    kind,
+    selection,
+    apiState,
+    study: study.name,
+    native: native.name,
+    abortRef,
+    noteIdRef,
+    setNote,
+  });
 
   const toolbar = selection && mode === 'read' ? (() => {
     const above = selection.top > 64;
@@ -389,8 +288,8 @@ export default function App() {
       >
         {apiState === 'ready' && (
           <>
-            <button type="button" onClick={() => runAI('simplify')} className="toolbar-button">☷ <span>Simplify</span></button>
-            <button type="button" onClick={() => runAI('translate')} className="toolbar-button">文 <span>Translate</span></button>
+            <button type="button" onClick={() => runAIRequest('simplify')} className="toolbar-button">☷ <span>Simplify</span></button>
+            <button type="button" onClick={() => runAIRequest('translate')} className="toolbar-button">文 <span>Translate</span></button>
           </>
         )}
         {hasTTS && (
@@ -432,34 +331,21 @@ export default function App() {
       )}
 
       <section className="settings" aria-label="Settings">
-        <div className="field">
-          <label htmlFor="study-language">I’m studying</label>
-          <select id="study-language" value={studyLang} onChange={(event) => changeStudy(event.target.value)}>
-            {LANGS.map((language) => <option key={language.code} value={language.code}>{language.name}{language.native !== language.name ? ` · ${language.native}` : ''}</option>)}
-          </select>
-        </div>
-        <div className="field">
-          <label htmlFor="native-language">Translate into</label>
-          <select id="native-language" value={nativeLang} onChange={(event) => setNativeLang(event.target.value)}>
-            {LANGS.map((language) => <option key={language.code} value={language.code}>{language.name}{language.native !== language.name ? ` · ${language.native}` : ''}</option>)}
-          </select>
-        </div>
-        <div className="field">
-          <label htmlFor="voice-select">Voice</label>
-          {voices.length > 0 ? (
-            <select id="voice-select" value={voice?.voiceURI || ''} onChange={(event) => setVoiceURI(event.target.value)}>
-              {voices.map((item) => <option key={item.voiceURI} value={item.voiceURI}>{item.name} ({item.lang})</option>)}
-            </select>
-          ) : (
-            <div id="voice-select" className="field-message">
-              {hasTTS ? `No ${study.name} voice installed. The browser default will be used.` : 'Speech is not supported in this browser.'}
-            </div>
-          )}
-        </div>
-        <div className="field speed-field">
-          <label htmlFor="speech-rate">Speed · {rate.toFixed(2)}×</label>
-          <input id="speech-rate" type="range" min="0.5" max="1.25" step="0.05" value={rate} onChange={(event) => setRate(Number.parseFloat(event.target.value))} />
-        </div>
+        <LanguageSettings
+          studyLang={studyLang}
+          nativeLang={nativeLang}
+          onStudyChange={changeStudy}
+          onNativeChange={setNativeLang}
+        />
+        <VoiceSettings
+          hasTTS={hasTTS}
+          studyName={study.name}
+          voices={voices}
+          voice={voice}
+          onVoiceChange={setVoiceURI}
+          rate={rate}
+          onRateChange={setRate}
+        />
       </section>
 
       <div className="workspace">
@@ -582,7 +468,7 @@ export default function App() {
               {note.status === 'error' && (
                 <div className="error-area">
                   <p>{describeApiError(note.error)}</p>
-                  <button type="button" onClick={() => runAI(note.kind)} className="secondary-button">Try again</button>
+                  <button type="button" onClick={() => runAIRequest(note.kind)} className="secondary-button">Try again</button>
                 </div>
               )}
               {noteBusy && <p className="streaming-hint">Response appears as Claude writes…</p>}
