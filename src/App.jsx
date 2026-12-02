@@ -48,6 +48,39 @@ function splitParagraphs(source, language) {
   });
 }
 
+function caretPositionAtPoint(x, y) {
+  const position = document.caretPositionFromPoint?.(x, y);
+  if (position) return { node: position.offsetNode, offset: position.offset };
+
+  const range = document.caretRangeFromPoint?.(x, y);
+  return range ? { node: range.startContainer, offset: range.startOffset } : null;
+}
+
+function setTouchSelection(anchor, focus) {
+  const currentSelection = window.getSelection();
+  if (!currentSelection) return;
+  if (typeof currentSelection.setBaseAndExtent === 'function') {
+    currentSelection.setBaseAndExtent(anchor.node, anchor.offset, focus.node, focus.offset);
+    return;
+  }
+  if (typeof currentSelection.extend === 'function') {
+    currentSelection.collapse(anchor.node, anchor.offset);
+    currentSelection.extend(focus.node, focus.offset);
+  }
+}
+
+function pointIsInsideSelection(point, expectedText) {
+  const currentSelection = window.getSelection();
+  if (
+    !currentSelection
+    || currentSelection.rangeCount === 0
+    || currentSelection.isCollapsed
+    || currentSelection.toString().trim() !== expectedText
+  ) return false;
+  const range = currentSelection.getRangeAt(0);
+  return typeof range.comparePoint === 'function' && range.comparePoint(point.node, point.offset) === 0;
+}
+
 function useSpeechVoices() {
   const [voices, setVoices] = useState([]);
   useEffect(() => {
@@ -83,7 +116,10 @@ export default function App() {
   const abortRef = useRef(null);
   const noteIdRef = useRef(0);
   const playTokenRef = useRef(0);
-  const toolbarLockRef = useRef(0);
+  const selectionGestureRef = useRef(null);
+  const selectionIdRef = useRef(0);
+  const lastCapturedSelectionRef = useRef(null);
+  const lastSpokenSelectionRef = useRef(null);
   const flatRef = useRef([]);
 
   const voicesAll = useSpeechVoices();
@@ -170,12 +206,8 @@ export default function App() {
     window.setTimeout(() => run(startIndex), 60);
   }, [hasTTS, makeUtterance]);
 
-  const speakOnce = useCallback((text, tag, rateOverride) => {
+  const playText = useCallback((text, tag, rateOverride) => {
     if (!hasTTS || !text?.trim()) return;
-    if (playing?.kind === tag) {
-      stop();
-      return;
-    }
     const token = ++playTokenRef.current;
     window.speechSynthesis.cancel();
     setPlaying({ kind: tag });
@@ -190,7 +222,16 @@ export default function App() {
       };
       window.speechSynthesis.speak(utterance);
     }, 60);
-  }, [hasTTS, makeUtterance, playing, stop]);
+  }, [hasTTS, makeUtterance]);
+
+  const speakOnce = useCallback((text, tag, rateOverride) => {
+    if (!hasTTS || !text?.trim()) return;
+    if (playing?.kind === tag) {
+      stop();
+      return;
+    }
+    playText(text, tag, rateOverride);
+  }, [hasTTS, playText, playing, stop]);
 
   useEffect(() => {
     stop();
@@ -201,17 +242,29 @@ export default function App() {
     abortRef.current?.abort();
   }, [hasTTS]);
 
-  const captureSelection = useCallback(() => {
+  const runAIRequest = useCallback((kind, targetSelection) => runAI({
+    kind,
+    selection: targetSelection,
+    apiState,
+    study: study.name,
+    native: native.name,
+    abortRef,
+    noteIdRef,
+    setNote,
+  }), [apiState, native.name, study.name]);
+
+  const captureSelection = useCallback((forceNewSelection = false) => {
     const currentSelection = window.getSelection();
     const reader = readerRef.current;
     if (!currentSelection || currentSelection.rangeCount === 0 || currentSelection.isCollapsed || !reader) {
-      if (Date.now() < toolbarLockRef.current) return;
+      lastCapturedSelectionRef.current = null;
       setSelection(null);
       return;
     }
     const range = currentSelection.getRangeAt(0);
     const selectedText = currentSelection.toString().trim();
     if (!selectedText || selectedText.length > 400 || !reader.contains(range.commonAncestorContainer)) {
+      lastCapturedSelectionRef.current = null;
       setSelection(null);
       return;
     }
@@ -220,20 +273,102 @@ export default function App() {
       ? range.startContainer.parentElement
       : range.startContainer;
     const paragraph = startElement?.closest?.('[data-para]');
-    setSelection({
-      text: selectedText,
-      context: paragraph ? paragraph.textContent : selectedText,
+    const context = paragraph ? paragraph.textContent : selectedText;
+    const position = {
       top: rect.top,
       bottom: rect.bottom,
       left: rect.left + rect.width / 2,
-    });
+      rangeStartNode: range.startContainer,
+      rangeStartOffset: range.startOffset,
+      rangeEndNode: range.endContainer,
+      rangeEndOffset: range.endOffset,
+    };
+    const previous = lastCapturedSelectionRef.current;
+    const sameRange = previous
+      && previous.text === selectedText
+      && previous.rangeStartNode === position.rangeStartNode
+      && previous.rangeStartOffset === position.rangeStartOffset
+      && previous.rangeEndNode === position.rangeEndNode
+      && previous.rangeEndOffset === position.rangeEndOffset;
+    const isNewSelection = forceNewSelection || !sameRange;
+    const id = isNewSelection ? ++selectionIdRef.current : previous.id;
+    if (isNewSelection) {
+      abortRef.current?.abort();
+      noteIdRef.current += 1;
+      setNote(null);
+    }
+    lastCapturedSelectionRef.current = { id, text: selectedText, ...position };
+    setSelection({ id, text: selectedText, context, ...position });
   }, []);
+
+  const handleSelectionPointerDown = useCallback((event) => {
+    if (!event.target.closest?.('.reading-text')) return;
+    if (event.pointerType !== 'touch' && event.button !== 0) return;
+    const point = caretPositionAtPoint(event.clientX, event.clientY);
+    if (!point || !readerRef.current?.contains(point.node)) return;
+    const translateOnTap = Boolean(selection && pointIsInsideSelection(point, selection.text));
+    if (event.pointerType !== 'touch' && !translateOnTap) return;
+
+    event.preventDefault();
+    selectionGestureRef.current = {
+      pointerId: event.pointerId,
+      anchor: point,
+      startX: event.clientX,
+      startY: event.clientY,
+      translateOnTap,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+    if (!translateOnTap) setTouchSelection(point, point);
+  }, [selection]);
+
+  const handleSelectionPointerMove = useCallback((event) => {
+    const gesture = selectionGestureRef.current;
+    if (!gesture || gesture.pointerId !== event.pointerId) return;
+    event.preventDefault();
+    if (
+      gesture.translateOnTap
+      && Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY) < 10
+    ) return;
+    gesture.translateOnTap = false;
+    const point = caretPositionAtPoint(event.clientX, event.clientY);
+    if (point && readerRef.current?.contains(point.node)) {
+      setTouchSelection(gesture.anchor, point);
+    }
+  }, []);
+
+  const finishSelectionPointer = useCallback((event) => {
+    const gesture = selectionGestureRef.current;
+    if (gesture?.pointerId !== event.pointerId) return;
+    event.preventDefault();
+    selectionGestureRef.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    if (gesture.translateOnTap && selection) {
+      runAIRequest('translate', selection);
+    } else {
+      captureSelection(true);
+    }
+  }, [captureSelection, runAIRequest, selection]);
+
+  const cancelSelectionPointer = useCallback((event) => {
+    const gesture = selectionGestureRef.current;
+    if (gesture?.pointerId !== event.pointerId) return;
+    selectionGestureRef.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    if (!gesture.translateOnTap) captureSelection(true);
+  }, [captureSelection]);
 
   useEffect(() => {
     let timer;
     const handler = () => {
+      if (selectionGestureRef.current) return;
       window.clearTimeout(timer);
-      timer = window.setTimeout(captureSelection, 220);
+      timer = window.setTimeout(() => {
+        if (!selectionGestureRef.current) captureSelection();
+      }, 220);
     };
     document.addEventListener('selectionchange', handler);
     window.addEventListener('scroll', handler, true);
@@ -247,7 +382,10 @@ export default function App() {
   }, [captureSelection]);
 
   useEffect(() => {
-    if (mode !== 'read') setSelection(null);
+    if (mode !== 'read') {
+      lastCapturedSelectionRef.current = null;
+      setSelection(null);
+    }
   }, [mode]);
 
   const closeNote = () => {
@@ -258,64 +396,66 @@ export default function App() {
 
   const changeStudy = (code) => {
     setStudyLang(code);
+    lastCapturedSelectionRef.current = null;
     setSelection(null);
     if (isExample && EXAMPLES[code]) setSourceText(EXAMPLES[code]);
   };
 
-  const runAIRequest = (kind) => runAI({
-    kind,
-    selection,
-    apiState,
-    study: study.name,
-    native: native.name,
-    abortRef,
-    noteIdRef,
-    setNote,
-  });
+  useEffect(() => {
+    if (selection && mode === 'read' && lastSpokenSelectionRef.current !== selection.id) {
+      lastSpokenSelectionRef.current = selection.id;
+      playText(selection.text, 'selected');
+    }
+  }, [mode, playText, selection]);
 
-  const toolbar = selection && mode === 'read' ? (() => {
-    const above = selection.top > 64;
-    const top = above ? selection.top - 48 : selection.bottom + 10;
-    const left = Math.min(Math.max(selection.left, 145), window.innerWidth - 145);
-    return (
-      <div
-        role="toolbar"
-        aria-label="Actions for the highlighted phrase"
-        className="selection-toolbar"
-        onPointerDown={() => { toolbarLockRef.current = Date.now() + 900; }}
-        onMouseDown={(event) => event.preventDefault()}
-        style={{ top: `${top}px`, left: `${left}px` }}
-      >
-        {apiState === 'ready' && (
-          <>
-            <button type="button" onClick={() => runAIRequest('simplify')} className="toolbar-button">☷ <span>Simplify</span></button>
-            <button type="button" onClick={() => runAIRequest('translate')} className="toolbar-button">文 <span>Translate</span></button>
-          </>
-        )}
-        {hasTTS && (
-          <>
-            <button type="button" onClick={() => speakOnce(selection.text, 'selected')} aria-label="Listen" title="Listen" className="toolbar-button icon-only">
-              {playing?.kind === 'selected' ? '■' : '◖))'}
-            </button>
-            <button type="button" onClick={() => speakOnce(selection.text, 'slow', 0.55)} aria-label="Listen slowly" title="Listen slowly" className="toolbar-button icon-only">
-              {playing?.kind === 'slow' ? '■' : '🐌'}
-            </button>
-          </>
-        )}
-      </div>
-    );
-  })() : null;
-
-  const panelClass = note
-    ? 'notes-panel notes-panel-active'
-    : 'notes-panel notes-panel-empty';
+  const selectionResult = note && selection && mode === 'read' && note.phrase === selection.text
+    ? (() => {
+      const width = Math.min(320, window.innerWidth - 24);
+      const halfWidth = width / 2;
+      const left = Math.min(
+        Math.max(selection.left, halfWidth + 12),
+        window.innerWidth - halfWidth - 12,
+      );
+      const placeAbove = selection.top > Math.min(240, window.innerHeight * 0.5);
+      const resultTop = placeAbove ? selection.top - 10 : selection.bottom + 10;
+      return (
+        <div
+          className="selection-result"
+          role="status"
+          aria-live="polite"
+          onMouseDown={(event) => event.preventDefault()}
+          style={{
+            top: `${Math.min(Math.max(resultTop, 12), window.innerHeight - 12)}px`,
+            left: `${left}px`,
+            transform: placeAbove ? 'translate(-50%, -100%)' : 'translateX(-50%)',
+          }}
+        >
+          <p className="note-kicker">In {native.name}</p>
+          {note.status === 'loading' && <p className="thinking">Claude is thinking…</p>}
+          {note.kind === 'translate' && noteLines.length > 0 && (
+            <>
+              <p className="translation-result">{noteLines[0]}</p>
+              {noteLines.slice(1).map((line, index) => <p key={index} className="note-secondary">{line}</p>)}
+            </>
+          )}
+          {note.status === 'error' && (
+            <div className="error-area">
+              <p>{describeApiError(note.error)}</p>
+              <button type="button" onClick={() => runAIRequest(note.kind, selection)} className="secondary-button">Try again</button>
+            </div>
+          )}
+          {noteBusy && <p className="streaming-hint">Response appears as Claude writes…</p>}
+        </div>
+      );
+    })()
+    : null;
 
   return (
     <div className="app-shell">
       <header className="page-header">
         <div>
           <h1>Marginalia</h1>
-          <p>Read in the language you’re learning. Highlight what you don’t know yet.</p>
+          <p>Read in the language you’re learning. Select a phrase to hear it; click or tap it again to translate.</p>
         </div>
         <div className={`api-status ${apiState}`} title={apiMessage || `Connected to ${apiModel}`}>
           <span className="status-dot" />
@@ -368,11 +508,22 @@ export default function App() {
               paragraphs.length === 0 ? (
                 <div className="empty-reader">
                   <h2>Nothing to read yet.</h2>
-                  <p>Paste a paragraph in {study.name} to begin. You can highlight any phrase afterwards to get an explanation or a translation.</p>
+                  <p>Paste a paragraph in {study.name} to begin. Select a phrase to hear it, then click or tap it again to translate it.</p>
                   <button type="button" className="primary-button" onClick={() => setMode('edit')}>Add text</button>
                 </div>
               ) : (
-                <div ref={readerRef} lang={studyLang.split('-')[0]} className="reading-area">
+                <div
+                  ref={readerRef}
+                  lang={studyLang.split('-')[0]}
+                  className="reading-area"
+                  onPointerDown={handleSelectionPointerDown}
+                  onPointerMove={handleSelectionPointerMove}
+                  onPointerUp={finishSelectionPointer}
+                  onPointerCancel={cancelSelectionPointer}
+                  onContextMenu={(event) => {
+                    if (window.matchMedia('(pointer: coarse)').matches) event.preventDefault();
+                  }}
+                >
                   {paragraphs.map((sentences, paragraphIndex) => (
                     <div key={paragraphIndex} data-para="1" className="reading-paragraph">
                       <button
@@ -415,7 +566,7 @@ export default function App() {
           </div>
         </main>
 
-        <aside className={panelClass} aria-label="Notes">
+        <aside className="notes-panel" aria-label="Notes">
           <div className="notes-heading">
             <h2>Notes</h2>
             {note && <button type="button" onClick={closeNote} aria-label="Close notes" className="close-button">×</button>}
@@ -423,20 +574,18 @@ export default function App() {
           {!note ? (
             <div className="notes-help">
               {apiState === 'off' ? (
-                <p>{apiMessage || 'Add an Anthropic API key to enable explanations and translations.'}</p>
+                <p>{apiMessage || 'Add an Anthropic API key to enable translations.'}</p>
               ) : (
                 <>
-                  <p>Highlight a word or phrase in the text.</p>
-                  <p><strong>Simplify</strong> explains it in easier {study.name}.</p>
-                  <p><strong>Translate</strong> gives it in {native.name}.</p>
+                  {hasTTS
+                    ? <p>Select a word or phrase to hear it aloud.</p>
+                    : <p>Your browser does not support speech synthesis, so reading aloud is unavailable.</p>}
+                  <p>Click or tap the highlighted phrase again to translate it into {native.name}.</p>
                 </>
               )}
-              {hasTTS
-                ? <p>The play button beside each paragraph reads from there. Use the ear and snail buttons on a highlight to hear it normally or slowly.</p>
-                : <p>Your browser does not support speech synthesis, so reading aloud is unavailable.</p>}
             </div>
           ) : (
-            <div className="note-content" aria-live="polite">
+            <div className="note-content">
               <div className="note-phrase-row">
                 <p className="note-phrase" lang={studyLang.split('-')[0]}>“{note.phrase}”</p>
                 {hasTTS && (
@@ -445,7 +594,7 @@ export default function App() {
                   </button>
                 )}
               </div>
-              <p className="note-kicker">{note.kind === 'simplify' ? `In simpler ${study.name}` : `In ${native.name}`}</p>
+              <p className="note-kicker">In {native.name}</p>
               {note.status === 'loading' && <p className="thinking">Claude is thinking…</p>}
               {note.kind === 'translate' && noteLines.length > 0 && (
                 <>
@@ -453,22 +602,10 @@ export default function App() {
                   {noteLines.slice(1).map((line, index) => <p key={index} className="note-secondary">{line}</p>)}
                 </>
               )}
-              {note.kind === 'simplify' && noteLines.length > 0 && (
-                <>
-                  {noteLines.map((line, index) => (
-                    <p key={index} lang={studyLang.split('-')[0]} className={line.startsWith('→') ? 'example-sentence' : 'simplified-line'}>{line}</p>
-                  ))}
-                  {note.status === 'done' && hasTTS && (
-                    <button type="button" onClick={() => speakOnce(note.text.replace(/^→\s*/gm, ''), 'note')} className="secondary-button listen-note-button">
-                      {playing?.kind === 'note' ? '■ Stop' : '◖)) Listen to this'}
-                    </button>
-                  )}
-                </>
-              )}
               {note.status === 'error' && (
                 <div className="error-area">
                   <p>{describeApiError(note.error)}</p>
-                  <button type="button" onClick={() => runAIRequest(note.kind)} className="secondary-button">Try again</button>
+                  <button type="button" onClick={() => runAIRequest(note.kind, selection)} className="secondary-button">Try again</button>
                 </div>
               )}
               {noteBusy && <p className="streaming-hint">Response appears as Claude writes…</p>}
@@ -476,9 +613,8 @@ export default function App() {
           )}
         </aside>
       </div>
-      {note && <div className="mobile-panel-spacer" aria-hidden="true" />}
-      {toolbar}
-      <footer className="page-footer">Your text stays in this browser. Claude receives only the selected phrase and its surrounding paragraph when you choose Simplify or Translate.</footer>
+      {selectionResult}
+      <footer className="page-footer">Your text stays in this browser. Claude receives only the selected phrase and its surrounding paragraph when you tap the highlighted phrase to translate it.</footer>
     </div>
   );
 }

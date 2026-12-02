@@ -1,17 +1,4 @@
-function buildPrompt(kind, study, native, phrase, context) {
-  if (kind === 'simplify') {
-    return [
-      `You are a patient ${study} tutor. A learner is reading a text in ${study} and highlighted a phrase they do not understand.`,
-      '',
-      'The paragraph they are reading:',
-      `"""${context}"""`,
-      '',
-      'The highlighted phrase:',
-      `"""${phrase}"""`,
-      '',
-      `Explain what the phrase means in simpler ${study}, using common everyday words (CEFR A2 to B1). Write only in ${study}. Use at most three short sentences. Then add one short example sentence on a new line that starts with "→ ". Plain text only: no markdown, no headings, no translation into any other language.`,
-    ].join('\n');
-  }
+function buildPrompt(study, native, phrase, context) {
   return [
     `Translate the highlighted ${study} phrase into ${native}, the way it is used in the paragraph below.`,
     '',
@@ -51,7 +38,7 @@ export async function runAI({
   const context = (selection.context || '').slice(0, 1200);
   setNote({ id, kind, phrase, text: '', status: 'loading', error: '' });
 
-  const prompt = buildPrompt(kind, study, native, phrase, context);
+  const prompt = buildPrompt(study, native, phrase, context);
   try {
     const response = await fetch('/api/claude', {
       method: 'POST',

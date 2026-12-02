@@ -68,7 +68,7 @@ button:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-
 .paragraph-play { width: 27px; height: 27px; display: flex; align-items: center; justify-content: center; margin-top: 12px; border: 1px solid var(--line); border-radius: 50%; background: transparent; color: var(--muted); font-size: 10px; }
 .paragraph-play:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
 .paragraph-play:disabled { opacity: .4; }
-.reading-text { min-width: 0; margin: 0; font-family: 'Newsreader', 'Noto Serif', Georgia, serif; font-size: clamp(20px, 2.2vw, 23px); line-height: 1.95; }
+.reading-text { min-width: 0; margin: 0; font-family: 'Newsreader', 'Noto Serif', Georgia, serif; font-size: clamp(20px, 2.2vw, 23px); line-height: 1.95; touch-action: none; -webkit-touch-callout: none; }
 .reading-text span { -webkit-box-decoration-break: clone; box-decoration-break: clone; transition: background-color .15s; }
 .reading-text .currently-speaking { border-radius: 3px; background: var(--mark); }
 .empty-reader { display: flex; max-width: 460px; flex-direction: column; align-items: flex-start; gap: 11px; padding: 28px 0; }
@@ -98,17 +98,12 @@ button:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-
 .thinking { margin: 0; color: var(--muted); animation: pulse-soft 1.4s ease-in-out infinite; }
 .translation-result { margin: 0; font-size: 19px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
 .note-secondary { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
-.simplified-line { margin: 0; line-height: 1.55; }
-.example-sentence { margin: 0; padding: 9px 10px; border-radius: 7px; background: var(--accent-soft); font-size: 13px; line-height: 1.5; }
-.listen-note-button { align-self: flex-start; }
 .error-area { display: flex; flex-direction: column; align-items: flex-start; gap: 9px; color: var(--danger); font-size: 13px; line-height: 1.5; }
 .error-area p { margin: 0; }
 .streaming-hint { margin: 0; color: var(--muted); font-size: 11px; }
-.mobile-panel-spacer { display: none; }
-.selection-toolbar { position: fixed; z-index: 40; display: flex; align-items: center; gap: 2px; transform: translateX(-50%); padding: 4px; border-radius: 9px; background: var(--ink); box-shadow: 0 5px 20px #0003; }
-.toolbar-button { display: inline-flex; align-items: center; gap: 6px; padding: 7px 9px; border: 0; border-radius: 6px; background: transparent; color: var(--surface); font-size: 12px; font-weight: 600; white-space: nowrap; }
-.toolbar-button:hover { background: #ffffff1c; }
-.toolbar-button.icon-only { min-width: 31px; justify-content: center; font-size: 14px; }
+.selection-result { position: fixed; z-index: 40; width: min(320px, calc(100vw - 24px)); max-height: min(220px, 45vh); overflow-y: auto; transform: translate(-50%, -100%); display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: 0 5px 20px #0003; }
+.selection-result > p { margin: 0; }
+.selection-result .error-area { gap: 8px; }
 .page-footer { margin-top: 15px; color: var(--muted); font-size: 11px; line-height: 1.5; }
 @keyframes pulse-soft { 0%, 100% { opacity: .45; } 50% { opacity: 1; } }
 
@@ -129,8 +124,6 @@ button:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-
   .reading-text { font-size: 20px; line-height: 1.85; }
   .paragraph-play { width: 24px; height: 24px; margin-top: 11px; }
   .notes-panel { display: none; }
-  .notes-panel-active { position: fixed; z-index: 30; right: 0; bottom: 0; left: 0; display: block; max-height: 55vh; overflow: auto; padding: 16px max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); border: 0; border-top: 1px solid var(--line); border-radius: 14px 14px 0 0; box-shadow: 0 -8px 28px #14202b1b; }
-  .mobile-panel-spacer { display: block; height: 48vh; }
   .notes-help { gap: 8px; }
   .page-footer { padding-bottom: 8px; }
 }
@@ -139,7 +132,6 @@ button:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-
   .settings { grid-template-columns: 1fr; }
   .field select { padding-top: 10px; padding-bottom: 10px; }
   .reader-toolbar { gap: 7px; }
-  .toolbar-button span { display: none; }
   .read-all-button { margin-left: auto; }
 }
 

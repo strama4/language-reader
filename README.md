@@ -1,6 +1,6 @@
 # Marginalia — Language Reader
 
-A local React app for reading in a language you're learning. Paste text, listen sentence by sentence, highlight a word or phrase, and ask Claude to simplify or translate it.
+A local React app for reading in a language you're learning. Paste text, listen sentence by sentence, highlight a word or phrase to hear it aloud, and tap the selection again to translate it with Claude.
 
 ## 1. Requirements
 
@@ -52,9 +52,9 @@ Open <http://127.0.0.1:5173> in your browser. Keep the terminal running while yo
 - **Voice / Speed:** choose an installed browser voice and adjust speech speed.
 - **Edit text:** paste your own text or load an included sample.
 - **Read:** select a sentence or paragraph play button, or use **Read aloud**.
-- **Highlight:** select a word or phrase in the reading pane. Use **Simplify** for an easier explanation in the study language, or **Translate** for a translation.
+- **Select text:** selecting a word or phrase reads it aloud. Click or tap the highlighted phrase again to translate it. On touch screens, drag across the text to select multiple words without the browser selection menu.
 
-Your reading text and preferences are saved in your browser's local storage. When you choose Simplify or Translate, the selected phrase and its surrounding paragraph are sent to Anthropic through the server-side API. The full document is not sent.
+Your reading text and preferences are saved in your browser's local storage. Only when you click or tap the highlighted phrase to translate it are the selected phrase and its surrounding paragraph sent to Anthropic through the server-side API. The full document is not sent.
 
 ## 6. Create a production build
 
