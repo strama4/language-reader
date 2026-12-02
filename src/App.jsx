@@ -124,12 +124,12 @@ export default function App() {
         if (!active) return;
         setApiModel(data.model || '');
         setApiState(data.configured ? 'ready' : 'off');
-        setApiMessage(data.configured ? '' : 'Add your API key to .env to enable Claude features.');
+        setApiMessage(data.configured ? '' : 'Set ANTHROPIC_API_KEY in the server environment to enable Claude features.');
       })
       .catch(() => {
         if (!active) return;
         setApiState('off');
-        setApiMessage('The local API server is not running. Start the app with npm run dev.');
+        setApiMessage('The API is unavailable. Check your local server or Netlify deployment.');
       });
     return () => { active = false; };
   }, []);
@@ -325,7 +325,7 @@ export default function App() {
 
       {apiState === 'off' && (
         <div className="setup-notice" role="status">
-          <strong>Claude features are not connected.</strong> {apiMessage || 'Check your local .env file and restart the server.'}
+          <strong>Claude features are not connected.</strong> {apiMessage || 'Configure ANTHROPIC_API_KEY for the server, then restart or redeploy.'}
           <span>Reading and text-to-speech still work without an API key.</span>
         </div>
       )}

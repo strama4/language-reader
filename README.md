@@ -31,7 +31,7 @@ A local React app for reading in a language you're learning. Paste text, listen 
 
 3. Save the file.
 
-**Keep `.env` private.** It is listed in `.gitignore`, and the API key is read only by the local Node server. Do not paste the key into `src/`, `index.html`, or any browser-side JavaScript. Do not commit or share your `.env` file.
+**Keep `.env` private.** It is listed in `.gitignore`, and the API key is read only by the server. Do not paste the key into `src/`, `index.html`, or any browser-side JavaScript. Do not commit or share your `.env` file.
 
 You can change `ANTHROPIC_MODEL` to another model your Anthropic account can access. The default is Haiku 4.5, intended to keep short translations and explanations responsive.
 
@@ -54,7 +54,7 @@ Open <http://127.0.0.1:5173> in your browser. Keep the terminal running while yo
 - **Read:** select a sentence or paragraph play button, or use **Read aloud**.
 - **Highlight:** select a word or phrase in the reading pane. Use **Simplify** for an easier explanation in the study language, or **Translate** for a translation.
 
-Your reading text and preferences are saved in your browser's local storage. When you choose Simplify or Translate, the selected phrase and its surrounding paragraph are sent to Anthropic through the local server. The full document is not sent.
+Your reading text and preferences are saved in your browser's local storage. When you choose Simplify or Translate, the selected phrase and its surrounding paragraph are sent to Anthropic through the server-side API. The full document is not sent.
 
 ## 6. Create a production build
 
@@ -65,9 +65,19 @@ npm start
 
 Then open <http://127.0.0.1:3001>.
 
+## 7. Deploy to Netlify
+
+1. Push the project to a Git provider supported by Netlify, then choose **Add new site → Import an existing project**.
+2. Select the repository. Netlify reads `netlify.toml`, which configures `npm run build`, the `dist` publish directory, the serverless functions, and the API/SPA rewrites.
+3. In the Netlify site settings, add `ANTHROPIC_API_KEY` as an environment variable. Optionally add `ANTHROPIC_MODEL`; it defaults to `claude-haiku-4-5-20251001`.
+4. Trigger a deploy. The key must be configured for the Functions runtime and must never use a `VITE_` prefix.
+
+The Netlify Functions provide `/api/health` and the streaming `/api/claude` endpoint. The Anthropic key stays server-side; reading and speech features work without it.
+
 ## Troubleshooting
 
 - **Claude not configured:** make sure `.env` is in the project root, the key is valid, and you restarted `npm run dev` after editing it.
+- **Netlify Claude features unavailable:** verify `ANTHROPIC_API_KEY` is set in the site environment variables for Functions, then redeploy.
 - **Authentication or model error:** check that the key is active and that your Anthropic account has access to the model named in `ANTHROPIC_MODEL`.
 - **No voice available:** speech voices are provided by your operating system and browser. Install a voice for the study language or try another browser.
 - **Port already in use:** close the other process using port `3001` or `5173`, then run `npm run dev` again.
@@ -79,11 +89,16 @@ marginalia-vscode/
 ├── .env.example       # Copy to .env and add your API key
 ├── .gitignore
 ├── index.html
+├── netlify.toml        # Build, function, and route configuration
+├── netlify/
+│   └── functions/      # Netlify API endpoints
 ├── package.json
 ├── server/
-│   └── index.js       # Keeps the Anthropic API key on the server
+│   └── index.js        # Local API server
 ├── src/
-│   ├── App.jsx        # Reader, selection, Claude actions, and speech
+│   ├── App.jsx         # Reader, selection, and speech
+│   ├── components/     # Language and voice settings
+│   ├── utils/          # Claude API request handling
 │   ├── main.jsx
 │   └── styles.css
 └── vite.config.js
