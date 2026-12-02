@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import LanguageSettings, { getLanguageByCode } from './components/LanguageSettings.jsx';
 import VoiceSettings from './components/VoiceSettings.jsx';
 import { describeApiError, runAI } from './utils/runAI.js';
+import { expandSelectionToWordBoundaries } from './utils/wordSelection.js';
 
 const EXAMPLES = {
   'es-ES': 'Cuando llegué a la ciudad, llovía a cántaros y no tenía ni idea de dónde estaba mi hotel. Un señor muy amable me ofreció su paraguas y me acompañó hasta la puerta. Me quedé de piedra: nadie me había tratado así en años.',
@@ -261,7 +262,12 @@ export default function App() {
       setSelection(null);
       return;
     }
-    const range = currentSelection.getRangeAt(0);
+    const range = expandSelectionToWordBoundaries(currentSelection, studyLang);
+    if (!range) {
+      lastCapturedSelectionRef.current = null;
+      setSelection(null);
+      return;
+    }
     const selectedText = currentSelection.toString().trim();
     if (!selectedText || selectedText.length > 400 || !reader.contains(range.commonAncestorContainer)) {
       lastCapturedSelectionRef.current = null;
@@ -299,7 +305,7 @@ export default function App() {
     }
     lastCapturedSelectionRef.current = { id, text: selectedText, ...position };
     setSelection({ id, text: selectedText, context, ...position });
-  }, []);
+  }, [studyLang]);
 
   const handleSelectionPointerDown = useCallback((event) => {
     if (!event.target.closest?.('.reading-text')) return;
