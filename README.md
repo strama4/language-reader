@@ -52,7 +52,7 @@ Open <http://127.0.0.1:5173> in your browser. Keep the terminal running while yo
 - **Voice / Speed:** choose an installed browser voice and adjust speech speed.
 - **Edit text:** paste your own text or load an included sample.
 - **Read:** select a sentence or paragraph play button, or use **Read aloud**.
-- **Select text:** selecting a word or phrase reads it aloud. Click or tap the highlighted phrase again to translate it. On touch screens, drag across the text to select multiple words without the browser selection menu.
+- **Select text:** selecting a word or phrase reads it aloud. Click or tap the highlighted phrase again to translate it. On touch screens, swipe vertically to scroll; press briefly, then drag across text to select multiple words without the browser selection menu.
 
 Your reading text and preferences are saved in your browser's local storage. Only when you click or tap the highlighted phrase to translate it are the selected phrase and its surrounding paragraph sent to Anthropic through the server-side API. The full document is not sent.
 

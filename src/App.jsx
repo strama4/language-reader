@@ -13,6 +13,9 @@ const EXAMPLES = {
   'ja-JP': '町に着いたとき、土砂降りの雨で、ホテルがどこにあるのか全くわかりませんでした。とても親切な男性が傘を貸してくれて、入り口まで一緒に歩いてくれました。何年もこんなふうに優しくされたことがなかったので、言葉が出ませんでした。',
 };
 const EXAMPLE_VALUES = Object.values(EXAMPLES);
+const TOUCH_SELECTION_DELAY = 140;
+const SCROLL_GESTURE_THRESHOLD = 6;
+const SELECTION_GESTURE_THRESHOLD = 10;
 
 function load(key, fallback) {
   try {
@@ -316,28 +319,65 @@ export default function App() {
     if (event.pointerType !== 'touch' && !translateOnTap) return;
 
     event.preventDefault();
-    selectionGestureRef.current = {
+    const gesture = {
       pointerId: event.pointerId,
       anchor: point,
       startX: event.clientX,
       startY: event.clientY,
       translateOnTap,
+      mode: translateOnTap ? 'tap' : 'pending',
+      lastPoint: point,
+      lastClientY: event.clientY,
     };
+    selectionGestureRef.current = gesture;
     event.currentTarget.setPointerCapture(event.pointerId);
-    if (!translateOnTap) setTouchSelection(point, point);
+    if (!translateOnTap) {
+      gesture.timer = window.setTimeout(() => {
+        const activeGesture = selectionGestureRef.current;
+        if (activeGesture?.pointerId !== event.pointerId || activeGesture.mode !== 'pending') return;
+        activeGesture.mode = 'selecting';
+        setTouchSelection(activeGesture.anchor, activeGesture.lastPoint);
+      }, TOUCH_SELECTION_DELAY);
+    }
   }, [selection]);
 
   const handleSelectionPointerMove = useCallback((event) => {
     const gesture = selectionGestureRef.current;
     if (!gesture || gesture.pointerId !== event.pointerId) return;
     event.preventDefault();
-    if (
-      gesture.translateOnTap
-      && Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY) < 10
-    ) return;
-    gesture.translateOnTap = false;
     const point = caretPositionAtPoint(event.clientX, event.clientY);
-    if (point && readerRef.current?.contains(point.node)) {
+    if (point && readerRef.current?.contains(point.node)) gesture.lastPoint = point;
+
+    const deltaX = event.clientX - gesture.startX;
+    const deltaY = event.clientY - gesture.startY;
+    const verticalScrollIntent = Math.abs(deltaY) >= SCROLL_GESTURE_THRESHOLD
+      && Math.abs(deltaY) > Math.abs(deltaX);
+
+    if (gesture.mode === 'scrolling') {
+      window.scrollBy(0, gesture.lastClientY - event.clientY);
+      gesture.lastClientY = event.clientY;
+      return;
+    }
+    if (gesture.mode === 'pending' && verticalScrollIntent) {
+      window.clearTimeout(gesture.timer);
+      gesture.mode = 'scrolling';
+      window.scrollBy(0, gesture.startY - event.clientY);
+      gesture.lastClientY = event.clientY;
+      return;
+    }
+    if (gesture.mode === 'tap') {
+      if (!verticalScrollIntent && Math.hypot(deltaX, deltaY) < SELECTION_GESTURE_THRESHOLD) return;
+      window.clearTimeout(gesture.timer);
+      gesture.translateOnTap = false;
+      if (verticalScrollIntent) {
+        gesture.mode = 'scrolling';
+        window.scrollBy(0, gesture.startY - event.clientY);
+        gesture.lastClientY = event.clientY;
+        return;
+      }
+      gesture.mode = 'selecting';
+    }
+    if (gesture.mode === 'selecting' && point && readerRef.current?.contains(point.node)) {
       setTouchSelection(gesture.anchor, point);
     }
   }, []);
@@ -346,25 +386,35 @@ export default function App() {
     const gesture = selectionGestureRef.current;
     if (gesture?.pointerId !== event.pointerId) return;
     event.preventDefault();
+    window.clearTimeout(gesture.timer);
     selectionGestureRef.current = null;
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
     if (gesture.translateOnTap && selection) {
       runAIRequest('translate', selection);
-    } else {
-      captureSelection(true);
+      return;
     }
+    if (gesture.mode === 'scrolling') return;
+    if (gesture.mode === 'pending') {
+      const deltaX = event.clientX - gesture.startX;
+      const deltaY = event.clientY - gesture.startY;
+      if (Math.hypot(deltaX, deltaY) < SELECTION_GESTURE_THRESHOLD || Math.abs(deltaY) > Math.abs(deltaX)) return;
+      const point = caretPositionAtPoint(event.clientX, event.clientY) || gesture.lastPoint;
+      setTouchSelection(gesture.anchor, point);
+    }
+    if (gesture.mode === 'selecting' || gesture.mode === 'pending') captureSelection(true);
   }, [captureSelection, runAIRequest, selection]);
 
   const cancelSelectionPointer = useCallback((event) => {
     const gesture = selectionGestureRef.current;
     if (gesture?.pointerId !== event.pointerId) return;
+    window.clearTimeout(gesture.timer);
     selectionGestureRef.current = null;
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
-    if (!gesture.translateOnTap) captureSelection(true);
+    if (gesture.mode === 'selecting') captureSelection(true);
   }, [captureSelection]);
 
   useEffect(() => {
