@@ -502,11 +502,6 @@ export default function App() {
               <button type="button" role="tab" aria-selected={mode === 'edit'} onClick={() => setMode('edit')}>Edit text</button>
             </div>
             {isExample && <span className="example-tag">Example text</span>}
-            {mode === 'read' && paragraphs.length > 0 && hasTTS && (
-              <button type="button" onClick={() => (playing?.kind === 'sentence' ? stop() : playFrom(0))} className="primary-button read-all-button">
-                {playing?.kind === 'sentence' ? '■ Stop' : '▶ Read aloud'}
-              </button>
-            )}
           </div>
 
           <div className="reader-content">
@@ -620,6 +615,14 @@ export default function App() {
         </aside>
       </div>
       {selectionResult}
+      {playing?.kind === 'sentence' && (
+        <button
+          type="button"
+          className="primary-button reading-stop-button"
+          onClick={stop}
+          aria-label="Stop reading"
+        >■ Stop reading</button>
+      )}
       <footer className="page-footer">Your text stays in this browser. Claude receives only the selected phrase and its surrounding paragraph when you tap the highlighted phrase to translate it.</footer>
     </div>
   );
